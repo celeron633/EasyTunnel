@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <QCheckBox>
+#include <QStyle>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -11,7 +12,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QTabBar>
 #include <QStackedWidget>
 #include <QPushButton>
 #include <QScrollArea>
@@ -55,10 +56,10 @@ void AddRow(QFormLayout* form, const QString& label, QWidget* field) {
     form->addRow(labelWidget, field);
 }
 
-QLabel* MakeMessageLabel(const QColor& color) {
+QLabel* MakeMessageLabel() {
     auto* label = new QLabel();
     label->setWordWrap(true);
-    label->setStyleSheet(gui_theme::TextColorStyle(color));
+    label->setProperty("tone", "warning");
     return label;
 }
 
@@ -152,40 +153,35 @@ QWidget* MainWindow::BuildSettingsTab() {
     saveMessageTimer_ = new QTimer(this);
     saveMessageTimer_->setSingleShot(true);
     connect(saveMessageTimer_, &QTimer::timeout, this, [this] {
-        configSaveLabel_->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
+        configSaveLabel_->setProperty("tone", "muted");
+        configSaveLabel_->style()->unpolish(configSaveLabel_);
+        configSaveLabel_->style()->polish(configSaveLabel_);
         configSaveLabel_->setText(QStringLiteral("Changes are saved automatically."));
     });
 
     auto* page = new QWidget();
     auto* pageLayout = new QVBoxLayout(page);
-    pageLayout->setContentsMargins(8, 18, 8, 8);
+    pageLayout->setContentsMargins(20, 16, 18, 12);
     pageLayout->setSpacing(16);
-    auto* heading = new QLabel(QStringLiteral("Settings"));
-    heading->setObjectName(QStringLiteral("settingsHeading"));
-    pageLayout->addWidget(heading);
-
-    auto* body = new QHBoxLayout();
-    body->setSpacing(20);
-    auto* navigation = new QListWidget(page);
+    auto* navigation = new QTabBar(page);
     navigation->setObjectName(QStringLiteral("settingsNavigation"));
     navigation->setAccessibleName(QStringLiteral("Settings categories"));
-    navigation->setFixedWidth(172);
-    navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navigation->setExpanding(false);
+    navigation->setDrawBase(false);
+    navigation->setUsesScrollButtons(true);
+    pageLayout->addWidget(navigation);
     auto* stack = new QStackedWidget(page);
-    body->addWidget(navigation);
-    body->addWidget(stack, 1);
-    pageLayout->addLayout(body, 1);
+    pageLayout->addWidget(stack, 1);
 
     auto addCategory = [&](const QString& title, const QString& description) {
-        auto* item = new QListWidgetItem(title, navigation);
-        item->setSizeHint(QSize(0, 44));
+        navigation->addTab(title);
         auto* content = new QWidget();
         auto* column = new QVBoxLayout(content);
-        column->setContentsMargins(0, 0, 12, 0);
+        column->setContentsMargins(0, 0, 4, 0);
         column->setSpacing(16);
         auto* hint = new QLabel(description);
         hint->setWordWrap(true);
-        hint->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
+        hint->setProperty("tone", "muted");
         column->addWidget(hint);
         auto* scroll = new QScrollArea();
         scroll->setWidgetResizable(true);
@@ -204,9 +200,10 @@ QWidget* MainWindow::BuildSettingsTab() {
         QStringLiteral("Choose connection methods in priority order and configure IPv6."));
     auto* general = addCategory(QStringLiteral("General"),
         QStringLiteral("Logging, background traffic and application behavior."));
-    connect(navigation, &QListWidget::currentRowChanged,
+    auto* gui = addCategory(QStringLiteral("GUI"),
+        QStringLiteral("Changes apply immediately and are saved for this user."));
+    connect(navigation, &QTabBar::currentChanged,
             stack, &QStackedWidget::setCurrentIndex);
-    navigation->setCurrentRow(0);
 
     // ---- Rendezvous ----
     QFormLayout* form = AddSection(rendezvous, QStringLiteral("Rendezvous"));
@@ -278,7 +275,7 @@ QWidget* MainWindow::BuildSettingsTab() {
     stunButtonLayout->addWidget(stunTestButton_);
     stunButtonLayout->addStretch(1);
     AddRow(form, QStringLiteral("STUN diagnostic"), stunButtonRow);
-    stunResultLabel_ = MakeMessageLabel(gui_theme::kWarning);
+    stunResultLabel_ = MakeMessageLabel();
     form->addRow(QString(), stunResultLabel_);
     UpdateStunDiagnosticUi();
 
@@ -329,7 +326,7 @@ QWidget* MainWindow::BuildSettingsTab() {
     AddTextField(form, QStringLiteral("Adapter name"), &config_.adapterName);
     AddTextField(form, QStringLiteral("Local TUN IPv4"), &config_.localTunIpv4);
     AddIntField(form, QStringLiteral("TUN prefix"), &config_.tunPrefix, 0, 32);
-    mtuWarning_ = MakeMessageLabel(gui_theme::kWarning);
+    mtuWarning_ = MakeMessageLabel();
     mtuWarning_->setText(QStringLiteral("MTU > 1472 may cause outer IPv4 fragmentation"));
     AddIntField(form, QStringLiteral("TUN MTU"), &config_.tunMtu, 576, 9000,
                 [this] { mtuWarning_->setVisible(config_.tunMtu > 1472); });
@@ -345,7 +342,7 @@ QWidget* MainWindow::BuildSettingsTab() {
     traversalLayout->setSpacing(12);
     auto* traversalHint = new QLabel(QStringLiteral("Enabled modes are tried from top to bottom."));
     traversalHint->setWordWrap(true);
-    traversalHint->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
+    traversalHint->setProperty("tone", "muted");
     traversalLayout->addWidget(traversalHint);
     traversalTable_ = new QTableWidget(0, 4, traversalBox);
     traversalTable_->setHorizontalHeaderLabels({QStringLiteral("Enabled"),
@@ -376,7 +373,24 @@ QWidget* MainWindow::BuildSettingsTab() {
     AddIntField(form, QStringLiteral("Probe TCP port"), &config_.ipv6ProbePort, 1, 65535);
     AddIntField(form, QStringLiteral("Probe timeout (s)"), &config_.ipv6FallbackTimeout,
                 1, 120);
-    for (auto* column : {rendezvous, connection, nat, routing, general}) column->addStretch(1);
+    form = AddSection(gui, QStringLiteral("Terminal display"));
+    auto* profiles = MakeComboBox();
+    profiles->setAccessibleName(QStringLiteral("Color profile"));
+    for (const auto& theme : gui_theme::Profiles()) {
+        profiles->addItem(theme.name, theme.id);
+    }
+    profiles->setCurrentIndex(profiles->findData(gui_theme::Current().id));
+    AddRow(form, QStringLiteral("Color profile"), profiles);
+    AddRow(form, QStringLiteral("HiDPI scaling"), new QLabel(QStringLiteral("Automatic (system)")));
+    connect(profiles, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (index < 0) return;
+        const bool saved = gui_theme::SelectProfile(gui_theme::Profiles().at(index));
+        RefreshConnectionColors();
+        UpdateStunDiagnosticUi();
+        ShowConfigSaveMessage(saved ? "Color profile saved." : "Could not save color profile.", saved);
+    });
+
+    for (auto* column : {rendezvous, connection, nat, routing, general, gui}) column->addStretch(1);
 
     configSaveLabel_ = new QLabel(QStringLiteral("Changes are saved automatically."));
     configSaveLabel_->setWordWrap(true);
@@ -492,8 +506,8 @@ void MainWindow::UpdateStunDiagnosticUi() {
     stunTestButton_->setText(running ? QStringLiteral("Testing...")
                                      : QStringLiteral("Test STUN A/B"));
     std::lock_guard<std::mutex> lock(stunDiagnosticMutex_);
-    const QColor color = stunDiagnosticSucceeded_ ? gui_theme::kSuccess
-        : stunDiagnosticCompleted_ ? gui_theme::kFailure : gui_theme::kWarning;
+    const QColor color = stunDiagnosticSucceeded_ ? gui_theme::Current().success
+        : stunDiagnosticCompleted_ ? gui_theme::Current().failure : gui_theme::Current().warning;
     stunResultLabel_->setStyleSheet(gui_theme::TextColorStyle(color));
     stunResultLabel_->setText(QString::fromStdString(stunDiagnosticMessage_));
 }
@@ -534,8 +548,9 @@ bool MainWindow::SaveGuiConfig() {
 void MainWindow::ScheduleConfigSave() { saveTimer_->start(); }
 
 void MainWindow::ShowConfigSaveMessage(const std::string& message, bool succeeded) {
-    configSaveLabel_->setStyleSheet(gui_theme::TextColorStyle(
-        succeeded ? gui_theme::kSuccess : gui_theme::kFailure));
+    configSaveLabel_->setProperty("tone", succeeded ? "success" : "failure");
+    configSaveLabel_->style()->unpolish(configSaveLabel_);
+    configSaveLabel_->style()->polish(configSaveLabel_);
     configSaveLabel_->setText(QString::fromStdString(message));
     saveMessageTimer_->start(kConfigSaveMessageMs);
 }

@@ -4,12 +4,14 @@
 #include <utility>
 
 #include <QApplication>
-#include <QGroupBox>
+#include <QCheckBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -60,7 +62,7 @@ QIcon ActivityIcon(const QColor& color, bool active) {
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(active ? color : gui_theme::kBorderStrong);
+    painter.setBrush(active ? color : gui_theme::Current().borderStrong);
     painter.drawEllipse(QRectF(1.0, 1.0, 10.0, 10.0));
     return QIcon(pixmap);
 }
@@ -69,7 +71,7 @@ QIcon ActivityIcon(const QColor& color, bool active) {
 QTableWidgetItem* PeerItem(const std::string& value) {
     auto* item = new QTableWidgetItem(
         value.empty() ? QStringLiteral("--") : QString::fromStdString(value));
-    if (value.empty()) item->setForeground(gui_theme::kMuted);
+    if (value.empty()) item->setForeground(gui_theme::Current().muted);
     return item;
 }
 }  // namespace
@@ -78,11 +80,27 @@ QWidget* MainWindow::BuildConnectionTab() {
     auto* tab = new QWidget(this);
     auto* layout = new QVBoxLayout(tab);
 
-    // Online peers: the whole action toolbar lives on one row above the list,
-    // the way the terminal client lays it out.
-    auto* peersBox = new QGroupBox(QStringLiteral("Online peers"), tab);
-    auto* peersLayout = new QVBoxLayout(peersBox);
-    auto* toolbar = new QHBoxLayout();
+    layout->setContentsMargins(14, 10, 14, 10);
+    layout->setSpacing(12);
+
+    auto addPanel = [tab, layout](const QString& title, int stretch = 0) {
+        auto* panel = new QFrame(tab);
+        panel->setProperty("panel", true);
+        auto* column = new QVBoxLayout(panel);
+        column->setContentsMargins(12, 8, 12, 10);
+        column->setSpacing(6);
+        auto* row = new QHBoxLayout();
+        row->setSpacing(8);
+        auto* label = new QLabel(title, panel);
+        label->setObjectName(QStringLiteral("panelTitle"));
+        row->addWidget(label);
+        column->addLayout(row);
+        layout->addWidget(panel, stretch);
+        return std::make_pair(column, row);
+    };
+
+    auto [peersLayout, toolbar] = addPanel(QStringLiteral("Peers"));
+    auto* peersBox = peersLayout->parentWidget();
     refreshButton_ = new QPushButton(QStringLiteral("Refresh"), peersBox);
     waitButton_ = new QPushButton(QStringLiteral("Wait for peer"), peersBox);
     connectButton_ = new QPushButton(QStringLiteral("Connect selected"), peersBox);
@@ -92,13 +110,18 @@ QWidget* MainWindow::BuildConnectionTab() {
     gui_theme::SetButtonVariant(waitButton_, "primary");
     gui_theme::SetButtonVariant(connectButton_, "primary");
     onlineLabel_ = new QLabel(peersBox);
-    onlineLabel_->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
+    onlineLabel_->setObjectName(QStringLiteral("onlineCount"));
+    toolbar->addWidget(onlineLabel_, 0, Qt::AlignVCenter);
+    toolbar->addStretch(1);
+    auto* autoWait = new QCheckBox(QStringLiteral("Auto wait for peer"), peersBox);
+    autoWait->setChecked(autoWaitCheck_->isChecked());
+    connect(autoWait, &QCheckBox::clicked, autoWaitCheck_, &QCheckBox::setChecked);
+    connect(autoWaitCheck_, &QCheckBox::toggled, autoWait, &QCheckBox::setChecked);
+    toolbar->addWidget(autoWait);
+    toolbar->addSpacing(8);
     toolbar->addWidget(refreshButton_);
     toolbar->addWidget(waitButton_);
     toolbar->addWidget(connectButton_);
-    toolbar->addStretch(1);
-    toolbar->addWidget(onlineLabel_);
-    peersLayout->addLayout(toolbar);
 
     peerTable_ = new QTableWidget(0, 5, peersBox);
     peerTable_->setHorizontalHeaderLabels({QStringLiteral("Peer ID"),
@@ -108,15 +131,15 @@ QWidget* MainWindow::BuildConnectionTab() {
     peerTable_->setSelectionMode(QAbstractItemView::SingleSelection);
     peerTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     peerTable_->verticalHeader()->setVisible(false);
-    peerTable_->verticalHeader()->setDefaultSectionSize(32);
+    peerTable_->verticalHeader()->setDefaultSectionSize(29);
+    peerTable_->setAlternatingRowColors(true);
     peerTable_->setShowGrid(false);
-    peerTable_->setFocusPolicy(Qt::NoFocus);
+    peerTable_->setFocusPolicy(Qt::StrongFocus);
     peerTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     peerTable_->horizontalHeader()->setHighlightSections(false);
     peerTable_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     peerTable_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     peersLayout->addWidget(peerTable_);
-    layout->addWidget(peersBox);
 
     connect(refreshButton_, &QPushButton::clicked, this, [this] { RefreshClients(); });
     connect(waitButton_, &QPushButton::clicked, this, [this] {
@@ -131,8 +154,8 @@ QWidget* MainWindow::BuildConnectionTab() {
     // Traffic: one row per direction keeps packets, totals and speed under
     // shared headers. Clicking a Total or Speed cell (or its header) cycles
     // the unit of that column.
-    auto* trafficBox = new QGroupBox(QStringLiteral("Traffic"), tab);
-    auto* trafficLayout = new QVBoxLayout(trafficBox);
+    auto [trafficLayout, trafficHeader] = addPanel(QStringLiteral("Traffic"));
+    auto* trafficBox = trafficLayout->parentWidget();
     trafficTable_ = new QTableWidget(2, 4, trafficBox);
     trafficTable_->setHorizontalHeaderLabels({QStringLiteral("Direction"),
         QStringLiteral("Packets"), QStringLiteral("Total"), QStringLiteral("Speed")});
@@ -142,7 +165,7 @@ QWidget* MainWindow::BuildConnectionTab() {
     trafficTable_->setShowGrid(false);
     trafficTable_->setIconSize(QSize(12, 12));
     trafficTable_->verticalHeader()->setVisible(false);
-    trafficTable_->verticalHeader()->setDefaultSectionSize(32);
+    trafficTable_->verticalHeader()->setDefaultSectionSize(29);
     trafficTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     trafficTable_->horizontalHeader()->setHighlightSections(false);
     trafficTable_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -152,6 +175,11 @@ QWidget* MainWindow::BuildConnectionTab() {
     for (int row = 0; row < 2; ++row) {
         trafficTable_->setItem(row, kDirectionColumn,
                                new QTableWidgetItem(QString::fromLatin1(directions[row])));
+        auto* direction = trafficTable_->item(row, kDirectionColumn);
+        direction->setForeground(row == kTxRow ? gui_theme::Current().tx : gui_theme::Current().rx);
+        QFont emphasis = direction->font();
+        emphasis.setBold(true);
+        direction->setFont(emphasis);
         for (int column = kPacketsColumn; column <= kSpeedColumn; ++column) {
             auto* item = new QTableWidgetItem();
             if (column != kPacketsColumn) item->setToolTip(unitHint);
@@ -175,25 +203,35 @@ QWidget* MainWindow::BuildConnectionTab() {
             cycleUnit);
     trafficLayout->addWidget(trafficTable_);
     latencyLabel_ = new QLabel(trafficBox);
-    latencyLabel_->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted)
-        + QStringLiteral(" padding: 4px 8px 0 8px;"));
-    trafficLayout->addWidget(latencyLabel_);
-    layout->addWidget(trafficBox);
+    latencyLabel_->setProperty("tone", "muted");
+    trafficHeader->addStretch();
+    trafficHeader->addWidget(latencyLabel_);
 
-    auto* historyBox = new QGroupBox(QStringLiteral("Last 60 seconds"), tab);
-    auto* historyLayout = new QHBoxLayout(historyBox);
+    auto [historyLayout, historyHeader] = addPanel(QStringLiteral("Performance"), 1);
+    auto* historyBox = historyLayout->parentWidget();
+    historyHeader->addStretch();
+    auto* period = new QLabel(QStringLiteral("Last 60 seconds"), historyBox);
+    period->setProperty("tone", "muted");
+    historyHeader->addWidget(period);
+    auto* plots = new QHBoxLayout();
+    plots->setSpacing(20);
+    historyLayout->addLayout(plots, 1);
     const int capacity = static_cast<int>(StatisticsHistory::kMaxSamples);
     charts_[0] = new HistoryChart(QStringLiteral("TX speed"), QStringLiteral("KiB/s"),
-                                  gui_theme::kTx, capacity, historyBox);
+                                  gui_theme::Current().tx, capacity, historyBox);
     charts_[1] = new HistoryChart(QStringLiteral("RX speed"), QStringLiteral("KiB/s"),
-                                  gui_theme::kRx, capacity, historyBox);
+                                  gui_theme::Current().rx, capacity, historyBox);
     charts_[2] = new HistoryChart(QStringLiteral("Latency"), QStringLiteral("ms"),
-                                  gui_theme::kLatency, capacity, historyBox);
-    for (HistoryChart* chart : charts_) historyLayout->addWidget(chart);
-    layout->addWidget(historyBox, 1);
+                                  gui_theme::Current().latency, capacity, historyBox);
+    for (HistoryChart* chart : charts_) plots->addWidget(chart);
 
     RebuildPeerTable();
-    return tab;
+    // A small logical desktop at high scaling may not fit all three panels.
+    auto* scroll = new QScrollArea();
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(tab);
+    return scroll;
 }
 
 // The list grows with the room instead of always reserving space for six
@@ -205,7 +243,8 @@ void MainWindow::RebuildPeerTable() {
         peerTable_->setRowCount(1);
         auto* placeholder = new QTableWidgetItem(
             QStringLiteral("No online peers. Press Refresh."));
-        placeholder->setForeground(gui_theme::kMuted);
+        placeholder->setTextAlignment(Qt::AlignCenter);
+        placeholder->setForeground(gui_theme::Current().muted);
         placeholder->setFlags(Qt::ItemIsEnabled);
         peerTable_->setItem(0, 0, placeholder);
         peerTable_->setSpan(0, 0, 1, peerTable_->columnCount());
@@ -234,6 +273,24 @@ void MainWindow::RebuildPeerTable() {
     RefreshStateUi();
 }
 
+void MainWindow::RefreshConnectionColors() {
+    const auto& colors = gui_theme::Current();
+    for (int row = 0; row < peerTable_->rowCount(); ++row) {
+        for (int column = 0; column < peerTable_->columnCount(); ++column) {
+            auto* cell = peerTable_->item(row, column);
+            if (cell && cell->data(Qt::ForegroundRole).isValid()) cell->setForeground(colors.muted);
+        }
+    }
+    trafficTable_->item(kTxRow, kDirectionColumn)->setForeground(colors.tx);
+    trafficTable_->item(kRxRow, kDirectionColumn)->setForeground(colors.rx);
+    trafficRowActive_.fill(-1);
+    UpdateTrafficUi();
+    charts_[0]->SetColor(colors.tx);
+    charts_[1]->SetColor(colors.rx);
+    charts_[2]->SetColor(colors.latency);
+    RefreshStateUi();
+}
+
 void MainWindow::UpdateTrafficUi() {
     const auto& stats = engine_.GetStats();
     const auto now = std::chrono::steady_clock::now();
@@ -252,9 +309,9 @@ void MainWindow::UpdateTrafficUi() {
         trafficTable_->item(row, kSpeedColumn)->setText(
             FormatBytes(bytesPerSecond, statisticsSpeedUnit_, true));
     };
-    fill(kTxRow, gui_theme::kTx, lastTxActivity_, stats.txPackets.load(),
+    fill(kTxRow, gui_theme::Current().tx, lastTxActivity_, stats.txPackets.load(),
          stats.txBytes.load(), txBytesPerSecond_);
-    fill(kRxRow, gui_theme::kRx, lastRxActivity_, stats.rxPackets.load(),
+    fill(kRxRow, gui_theme::Current().rx, lastRxActivity_, stats.rxPackets.load(),
          stats.rxBytes.load(), rxBytesPerSecond_);
 
     const int64_t rtt = stats.rttMilliseconds.load();

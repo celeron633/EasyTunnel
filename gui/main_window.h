@@ -68,6 +68,7 @@ private:
     void Disconnect();
     void RefreshClients();
     void RebuildPeerTable();
+    void RefreshConnectionColors();
     void ProcessAutoWait();
     void OnStateChanged(TunnelState state, const std::string& message);
     void SetStatusMessage(const std::string& message);
@@ -108,7 +109,8 @@ private:
 
     // Header and status bar.
     QLabel* stateBadge_ = nullptr;
-    QLabel* identityLabel_ = nullptr;
+    QLabel* roomBadge_ = nullptr;
+    QLabel* peerBadge_ = nullptr;
     QLabel* statusLabel_ = nullptr;
 
     // Connection tab.

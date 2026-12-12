@@ -4,7 +4,6 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDateTime>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -22,6 +21,9 @@ constexpr int kMaxLogLines = 2000;
 QWidget* MainWindow::BuildLogTab() {
     auto* tab = new QWidget(this);
     auto* layout = new QVBoxLayout(tab);
+    layout->setContentsMargins(18, 14, 18, 12);
+    layout->setSpacing(12);
+    logLineCount_ = new QLabel(tab);
 
     auto* toolbar = new QHBoxLayout();
     auto* copyButton = new QPushButton(QStringLiteral("Copy all"), tab);
@@ -29,26 +31,28 @@ QWidget* MainWindow::BuildLogTab() {
     auto* clearButton = new QPushButton(QStringLiteral("Clear"), tab);
     logAutoScroll_ = new QCheckBox(QStringLiteral("Auto-scroll"), tab);
     logAutoScroll_->setChecked(true);
-    logLineCount_ = new QLabel(tab);
-    logLineCount_->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
+    logLineCount_->setProperty("tone", "muted");
+    auto* title = new QLabel(QStringLiteral("Event log"), tab);
+    title->setObjectName(QStringLiteral("panelTitle"));
+    toolbar->addWidget(title);
+    toolbar->addWidget(logLineCount_);
+    toolbar->addStretch(1);
+    toolbar->addWidget(logAutoScroll_);
+    toolbar->addSpacing(10);
     toolbar->addWidget(copyButton);
     toolbar->addWidget(clearButton);
-    toolbar->addWidget(logAutoScroll_);
-    toolbar->addStretch(1);
-    toolbar->addWidget(logLineCount_);
     layout->addLayout(toolbar);
 
     logView_ = new QPlainTextEdit(tab);
     logView_->setReadOnly(true);
     logView_->setLineWrapMode(QPlainTextEdit::NoWrap);
     logView_->setMaximumBlockCount(kMaxLogLines);
-    logView_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     layout->addWidget(logView_, 1);
 
     const std::string filePath = GetLogFilePath();
     auto* fileLabel = new QLabel(QStringLiteral("File: %1").arg(
         filePath.empty() ? QStringLiteral("unavailable") : QString::fromStdString(filePath)), tab);
-    fileLabel->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
+    fileLabel->setProperty("tone", "muted");
     fileLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(fileLabel);
 

@@ -93,7 +93,7 @@ QRectF HistoryChart::PlotRect() const {
         metrics.horizontalAdvance(FormatTick(yMax_, yStep_)),
         metrics.horizontalAdvance(QStringLiteral("0.00")));
     const double left = labelWidth + 10.0;
-    const double top = metrics.height() + 8.0;
+    const double top = metrics.height() + 16.0;
     const double bottom = metrics.height() + 6.0;
     return QRectF(left, top, std::max(1.0, width() - left - 8.0),
                   std::max(1.0, height() - top - bottom));
@@ -121,10 +121,18 @@ void HistoryChart::paintEvent(QPaintEvent*) {
     const QFontMetrics metrics(font());
     const QRectF plot = PlotRect();
 
-    // No background fill: the chart sits directly on its card.
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color_);
+    painter.drawRoundedRect(QRectF(4, 4, 4, metrics.height() - 4), 2, 2);
+    QFont heading = font();
+    heading.setWeight(QFont::DemiBold);
+    painter.setFont(heading);
     painter.setPen(colors.color(QPalette::WindowText));
-    painter.drawText(QRectF(0, 2, width(), metrics.height()), Qt::AlignHCenter,
-                     QStringLiteral("%1 (%2)").arg(title_, unit_));
+    painter.drawText(QRectF(15, 2, width() - 20, metrics.height()), Qt::AlignLeft, title_);
+    painter.setPen(color_);
+    painter.drawText(QRectF(0, 2, width() - 8, metrics.height()), Qt::AlignRight, unit_);
+    painter.restore();
 
     // Grid and axis labels.
     const QColor grid = colors.color(QPalette::Mid);
@@ -135,6 +143,9 @@ void HistoryChart::paintEvent(QPaintEvent*) {
         const double y = plot.bottom() - value / yMax_ * plot.height();
         painter.setPen(QPen(grid, 1.0));
         painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+        if (tick > 0 && tick < tickCount && plot.height() / tickCount < metrics.height()) {
+            continue;
+        }
         painter.setPen(labelColor);
         painter.drawText(QRectF(0, y - metrics.height() / 2.0, plot.left() - 5.0,
                                 metrics.height()),
@@ -160,7 +171,7 @@ void HistoryChart::paintEvent(QPaintEvent*) {
     if (values_.empty()) {
         painter.setPen(labelColor);
         painter.drawText(plot, Qt::AlignCenter,
-                         QStringLiteral("Collecting the first sample..."));
+                         QStringLiteral("Awaiting data"));
         return;
     }
 
@@ -178,10 +189,14 @@ void HistoryChart::paintEvent(QPaintEvent*) {
     area.lineTo(SlotToX(firstSlot, plot), plot.bottom());
     area.closeSubpath();
     painter.save();
-    painter.setClipRect(plot);
+    painter.setClipRect(plot.adjusted(-1, -1, 1, 1));
     QColor fill = color_;
-    fill.setAlphaF(0.18f);
-    painter.fillPath(area, fill);
+    QLinearGradient gradient(plot.topLeft(), plot.bottomLeft());
+    fill.setAlphaF(0.26f);
+    gradient.setColorAt(0, fill);
+    fill.setAlphaF(0.03f);
+    gradient.setColorAt(1, fill);
+    painter.fillPath(area, gradient);
     painter.setPen(QPen(color_, 2.0));
     painter.drawPath(line);
     painter.restore();

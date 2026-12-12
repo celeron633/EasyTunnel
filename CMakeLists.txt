@@ -503,12 +503,14 @@ if(BUILD_GUI)
     target_link_libraries(EasyTunnel_gui PRIVATE
         spdlog::spdlog_header_only jsoncpp_static Qt6::Widgets Threads::Threads)
 
-    # Tray and window icons, one per connection/traffic state.
+    # Window, tray and form icons.
     qt_add_resources(EasyTunnel_gui "gui_icons"
         PREFIX "/icons"
         BASE "${CMAKE_SOURCE_DIR}/res"
         FILES
             res/EasyTunnel.ico
+            res/up.xpm
+            res/down.xpm
             res/IconSets/EasyTunnelDisconnected.ico
             res/IconSets/EasyTunnelRx.ico
             res/IconSets/EasyTunnelTx.ico

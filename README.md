@@ -15,7 +15,8 @@ EasyTunnel 是一个面向 IPv4 的点对点 TUN-over-UDP 隧道，支持通过�
 - 对端超时检测和非预期 UDP 来源过滤
 - Windows Wintun 与 Linux TUN 支持
 - Windows/Linux Console 客户端
-- Qt 6 GUI 客户端（托盘、实时图表）
+- Qt 6 GUI 客户端（托盘、实时图表、跟随系统的 HiDPI 缩放）
+- GUI 中按 F1、F2、F3 分别切换连接、设置和日志页。在 Settings → GUI → Color profile 中可切换五套终端配色，选择即时生效并按当前用户保存。
 - FTXUI TUI 客户端，支持 Windows/Linux 终端和 SSH 会话
 - Windows/Linux IPv4 会合服务器
 - GUI JSON 配置自动保存与内置日志页面

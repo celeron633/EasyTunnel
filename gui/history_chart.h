@@ -18,6 +18,7 @@ public:
     void SetData(std::vector<double> values,
                  std::vector<std::chrono::system_clock::time_point> times);
 
+    void SetColor(const QColor& color) { color_ = color; update(); }
     QSize minimumSizeHint() const override;
 
 protected:

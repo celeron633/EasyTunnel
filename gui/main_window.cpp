@@ -11,10 +11,14 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
+#include <QShortcut>
 #include <QStatusBar>
+#include <QStyle>
 #include <QSystemTrayIcon>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidgetAction>
@@ -32,19 +36,6 @@ const char* const kTrayIconPaths[] = {
     ":/icons/IconSets/EasyTunnelTx.ico",
     ":/icons/IconSets/EasyTunnelRxTx.ico",
 };
-
-QString BadgeStyle(const QColor& color) {
-    QColor background = color;
-    background.setAlphaF(0.12f);
-    return QStringLiteral(
-               "QLabel { color: %1; background-color: rgba(%2, %3, %4, %5);"
-               " border-radius: 4px; padding: 3px 8px; font-weight: 600; }")
-        .arg(color.name())
-        .arg(background.red())
-        .arg(background.green())
-        .arg(background.blue())
-        .arg(background.alphaF());
-}
 }  // namespace
 
 MainWindow::MainWindow() {
@@ -61,20 +52,36 @@ MainWindow::MainWindow() {
 
     setWindowTitle(QStringLiteral("EasyTunnel"));
     // Room for the connection overview and settings navigation.
-    resize(1040, 680);
+    resize(QSize(1040, 680).boundedTo(screen()->availableGeometry().size() - QSize(24, 64)));
 
     // Created first: building the tabs already refreshes the state widgets.
     statusLabel_ = new QLabel(this);
     statusBar()->addWidget(statusLabel_, 1);
 
+    for (std::size_t index = 0; index < trayIcons_.size(); ++index) {
+        trayIcons_[index] = QIcon(QString::fromLatin1(kTrayIconPaths[index]));
+    }
+    const QIcon& appIcon = trayIcons_[static_cast<std::size_t>(TrayMode::Idle)];
+    if (!appIcon.isNull()) {
+        QApplication::setWindowIcon(appIcon);
+        setWindowIcon(appIcon);
+    }
+
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
-    layout->setContentsMargins(16, 12, 16, 8);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
     layout->addWidget(BuildHeader());
     auto* tabs = new QTabWidget(central);
-    tabs->addTab(BuildConnectionTab(), QStringLiteral("Connection"));
-    tabs->addTab(BuildSettingsTab(), QStringLiteral("Settings"));
-    tabs->addTab(BuildLogTab(), QStringLiteral("Log"));
+    // The Connection toolbar mirrors the auto-wait control from Settings.
+    auto* settings = BuildSettingsTab();
+    tabs->addTab(BuildConnectionTab(), QStringLiteral("F1  Connection"));
+    tabs->addTab(settings, QStringLiteral("F2  Settings"));
+    tabs->addTab(BuildLogTab(), QStringLiteral("F3  Log"));
+    for (int i = 0; i < tabs->count(); ++i) {
+        auto* shortcut = new QShortcut(QKeySequence(Qt::Key_F1 + i), this);
+        connect(shortcut, &QShortcut::activated, tabs, [tabs, i] { tabs->setCurrentIndex(i); });
+    }
     layout->addWidget(tabs, 1);
     setCentralWidget(central);
 
@@ -106,39 +113,46 @@ MainWindow::~MainWindow() {
 }
 
 QWidget* MainWindow::BuildHeader() {
-    auto* header = new QWidget(this);
+    auto* header = new QFrame(this);
+    header->setObjectName(QStringLiteral("appHeader"));
     auto* layout = new QHBoxLayout(header);
-    layout->setContentsMargins(4, 2, 4, 6);
+    layout->setContentsMargins(16, 9, 16, 9);
+    layout->setSpacing(10);
+    auto* mark = new QLabel(header);
+    mark->setPixmap(windowIcon().pixmap(QSize(32, 32), devicePixelRatioF()));
+    layout->addWidget(mark);
     auto* title = new QLabel(QStringLiteral("EasyTunnel"), header);
-    QFont titleFont = title->font();
-    titleFont.setBold(true);
-    titleFont.setPointSizeF(titleFont.pointSizeF() * 1.35);
-    title->setFont(titleFont);
+    title->setObjectName(QStringLiteral("brand"));
     layout->addWidget(title);
-    layout->addSpacing(8);
+    layout->addSpacing(6);
     stateBadge_ = new QLabel(header);
-    layout->addWidget(stateBadge_);
-    layout->addStretch(1);
-    identityLabel_ = new QLabel(header);
-    identityLabel_->setStyleSheet(gui_theme::TextColorStyle(gui_theme::kMuted));
-    layout->addWidget(identityLabel_);
+    stateBadge_->setObjectName(QStringLiteral("stateBadge"));
+    layout->addWidget(stateBadge_, 0, Qt::AlignVCenter);
+    layout->addStretch();
+    roomBadge_ = new QLabel(header);
+    peerBadge_ = new QLabel(header);
+    for (auto* badge : {roomBadge_, peerBadge_}) {
+        badge->setProperty("identityBadge", true);
+        badge->setTextFormat(Qt::PlainText);
+        badge->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+        badge->setMinimumWidth(72);
+        layout->addWidget(badge, 0, Qt::AlignVCenter);
+    }
     UpdateIdentityLabel();
     return header;
 }
 
 void MainWindow::UpdateIdentityLabel() {
-    identityLabel_->setText(QString::fromStdString(config_.roomId + " / " + config_.peerId));
+    const auto room = QString::fromStdString(config_.roomId);
+    const auto peer = QString::fromStdString(config_.peerId);
+    roomBadge_->setText(QStringLiteral("ROOM  %1").arg(room.isEmpty() ? QStringLiteral("--") : room));
+    peerBadge_->setText(QStringLiteral("PEER  %1").arg(peer.isEmpty() ? QStringLiteral("--") : peer));
+    for (auto* badge : {roomBadge_, peerBadge_}) {
+        badge->setToolTip(Qt::convertFromPlainText(badge->text()));
+    }
 }
 
 void MainWindow::BuildTray() {
-    for (std::size_t index = 0; index < trayIcons_.size(); ++index) {
-        trayIcons_[index] = QIcon(QString::fromLatin1(kTrayIconPaths[index]));
-    }
-    const QIcon& appIcon = trayIcons_[static_cast<std::size_t>(TrayMode::Idle)];
-    if (!appIcon.isNull()) {
-        QApplication::setWindowIcon(appIcon);
-        setWindowIcon(appIcon);
-    }
     if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
 
     tray_ = new QSystemTrayIcon(this);
@@ -165,6 +179,8 @@ void MainWindow::BuildTray() {
     auto addToggle = [this, menu](const QString& text, QCheckBox* source) {
         QAction* action = menu->addAction(text);
         action->setCheckable(true);
+        action->setChecked(source->isChecked());
+        connect(source, &QCheckBox::toggled, action, &QAction::setChecked);
         connect(action, &QAction::triggered, this, [action, source](bool checked) {
             source->setChecked(checked);
             action->setChecked(source->isChecked());
@@ -246,7 +262,11 @@ void MainWindow::RefreshStateUi() {
 
     const gui_theme::StateStyle style = gui_theme::StyleFor(state);
     stateBadge_->setText(QString::fromLatin1(style.label));
-    stateBadge_->setStyleSheet(BadgeStyle(style.color));
+    if (stateBadge_->property("state").toString() != stateBadge_->text()) {
+        stateBadge_->setProperty("state", stateBadge_->text());
+        stateBadge_->style()->unpolish(stateBadge_);
+        stateBadge_->style()->polish(stateBadge_);
+    }
     {
         std::lock_guard<std::mutex> lock(statusMutex_);
         statusLabel_->setText(QString::fromStdString(statusMessage_));

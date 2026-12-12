@@ -41,6 +41,8 @@ int main(int argc, char* argv[]) {
 
     int result = 0;
     {
+        QApplication::setHighDpiScaleFactorRoundingPolicy(
+            Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
         QApplication app(argc, argv);
         QApplication::setApplicationName(QStringLiteral("EasyTunnel"));
         // The window may live in the notification area; exit is explicit.
